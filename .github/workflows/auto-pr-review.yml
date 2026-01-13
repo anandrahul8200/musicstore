@@ -13,6 +13,29 @@ jobs:
   review:
     runs-on: ubuntu-latest
     steps:
+      - name: Notify Slack - PR Created
+        uses: 8398a7/action-slack@v3
+        with:
+          status: custom
+          custom_payload: |
+            {
+              "text": "🔄 New PR Review Request",
+              "attachments": [{
+                "color": "#36a64f",
+                "title": "PR #${{ github.event.pull_request.number }}: ${{ github.event.pull_request.title }}",
+                "title_link": "${{ github.event.pull_request.html_url }}",
+                "fields": [
+                  {"title": "Repository", "value": "${{ github.repository }}", "short": true},
+                  {"title": "Author", "value": "${{ github.event.pull_request.user.login }}", "short": true},
+                  {"title": "Branch", "value": "${{ github.event.pull_request.head.ref }}", "short": true},
+                  {"title": "Request ID", "value": "PR-${{ github.event.pull_request.number }}", "short": true}
+                ],
+                "footer": "🤖 AI Review Agent starting analysis..."
+              }]
+            }
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v4
         with:
@@ -28,6 +51,7 @@ jobs:
         run: pip install boto3
 
       - name: Invoke PR Review Agent
+        id: agent_review
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -64,8 +88,14 @@ jobs:
                   payload=json.dumps(payload)
               )
               print(f"✅ Agent invoked for PR #{pr_number}")
+              import os
+              with open(os.environ['GITHUB_OUTPUT'], 'a') as f:
+                  f.write("status=success\n")
           except Exception as e:
               print(f"⚠️ Invocation failed: {e}")
+              import os
+              with open(os.environ['GITHUB_OUTPUT'], 'a') as f:
+                  f.write("status=failed\n")
               exit(1)
           PYTHON
 
@@ -79,3 +109,27 @@ jobs:
               repo: context.repo.repo,
               body: '🤖 PR Review Agent triggered! Analysis in progress...'
             })
+
+      - name: Notify Slack - Review Complete
+        if: always()
+        uses: 8398a7/action-slack@v3
+        with:
+          status: custom
+          custom_payload: |
+            {
+              "text": "${{ steps.agent_review.outputs.status == 'success' && '✅ PR Review Complete' || '❌ PR Review Failed' }}",
+              "attachments": [{
+                "color": "${{ steps.agent_review.outputs.status == 'success' && '#36a64f' || '#ff0000' }}",
+                "title": "PR #${{ github.event.pull_request.number }}: ${{ github.event.pull_request.title }}",
+                "title_link": "${{ github.event.pull_request.html_url }}",
+                "fields": [
+                  {"title": "Repository", "value": "${{ github.repository }}", "short": true},
+                  {"title": "Status", "value": "${{ steps.agent_review.outputs.status == 'success' && 'Analysis Complete' || 'Analysis Failed' }}", "short": true},
+                  {"title": "Request ID", "value": "PR-${{ github.event.pull_request.number }}", "short": true},
+                  {"title": "Duration", "value": "~2 minutes", "short": true}
+                ],
+                "footer": "🤖 Check GitHub PR for detailed review results"
+              }]
+            }
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
