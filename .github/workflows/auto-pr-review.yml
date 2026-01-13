@@ -88,10 +88,14 @@ jobs:
                   payload=json.dumps(payload)
               )
               print(f"✅ Agent invoked for PR #{pr_number}")
-              print("status=success" >> "$GITHUB_OUTPUT")
+              import os
+              with open(os.environ['GITHUB_OUTPUT'], 'a') as f:
+                  f.write("status=success\n")
           except Exception as e:
               print(f"⚠️ Invocation failed: {e}")
-              print("status=failed" >> "$GITHUB_OUTPUT")
+              import os
+              with open(os.environ['GITHUB_OUTPUT'], 'a') as f:
+                  f.write("status=failed\n")
               exit(1)
           PYTHON
 
